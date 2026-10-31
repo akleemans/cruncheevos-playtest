@@ -51,6 +51,7 @@ local SCENARIO = {
 --   "FDS"   RA address == FDS bus address             -> System Bus
 --   "SMS"   RA address == offset into 8KB work RAM    -> Main RAM
 --   "GG"    RA address == offset into 8KB work RAM    -> Main RAM
+--   "PSX"   0x000000-0x1FFFFF -> MainRAM, 0x200000-0x2003FF -> DCache (scratchpad)
 --   "raw"   no translation; reads memory_domain (or the console default)
 local CONSOLE = CFG.console or "GBA"
 local MEMORY_DOMAIN = CFG.memory_domain
@@ -101,6 +102,12 @@ local function translate(raAddress)
         return "System Bus", raAddress
     elseif CONSOLE == "SMS" or CONSOLE == "GG" then
         return "Main RAM", raAddress
+    elseif CONSOLE == "PSX" then
+        if raAddress < 0x200000 then
+            return "MainRAM", raAddress
+        else
+            return "DCache", raAddress - 0x200000
+        end
     else -- "raw"
         return MEMORY_DOMAIN, raAddress
     end

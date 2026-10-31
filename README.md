@@ -30,7 +30,7 @@ describe('Finish the first level', () => {
 ```
 
 ⚠️ This library is still experimental! Known restrictions:
-- Only tested for Game Boy and GBA so far. Let me know if you want to try it for other platforms (especially the Lua recording script needs changes for other platforms).
+- Tested for the following platforms: GB, GBA, FDS, GG, SMS, PSX. Let me know if you want to try it for other platforms, so these can be added.
 - Pointers are not supported yet - only static Code notes are recorded so far.
 
 ## Getting started
