@@ -53,7 +53,7 @@ local SCENARIO = {
 --   "GG"    RA address == offset into 8KB work RAM    -> Main RAM
 --   "PSX"   0x000000-0x1FFFFF -> MainRAM, 0x200000-0x2003FF -> DCache (scratchpad)
 --   "raw"   no translation; reads memory_domain (or the console default)
-local CONSOLE = CFG.console or "GBA"
+local CONSOLE = CFG.console or "GB"
 local MEMORY_DOMAIN = CFG.memory_domain
 
 -- "interval" (every screenshot_interval frames), "changes" (every recorded
@@ -133,6 +133,19 @@ end
 
 local outDir = OUT_ROOT .. "/" .. SCENARIO.name
 local shotsDir = outDir .. "/screenshots"
+
+-- never overwrite an existing recording
+local function file_exists(path)
+    local f = io.open(path, "r")
+    if f then f:close() return true end
+    return false
+end
+for _, file in ipairs({ "recording.txt", "meta.json" }) do
+    if file_exists(outDir .. "/" .. file) then
+        error("\nscenario '" .. SCENARIO.name .. "' already has a recording (" .. outDir .. "/" .. file .. ").\n" ..
+              "Change `name` in recorder-config.lua, or delete the scenario folder to record it again.")
+    end
+end
 
 local function ensure_dir(path)
     -- try both unix and windows mkdir; errors are harmless if it exists
