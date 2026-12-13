@@ -66,10 +66,10 @@ export function findUncoveredAddresses(setModule, watchedAddresses) {
 
 /**
  * Rewrite the address labels of every scenario under gameDir from the given
- * notes. Returns [{ dir, updated }].
+ * watchlist entries (or notes). Returns [{ dir, updated }].
  */
-export function refreshScenarioLabels(gameDir, notes) {
-  const labelByAddress = new Map(notes.map((n) => [n.address, n.label]));
+export function refreshScenarioLabels(gameDir, entries) {
+  const labelByAddress = new Map(entries.map((n) => [n.address, n.label]));
   const results = [];
 
   for (const rel of findScenarioDirs(gameDir)) {

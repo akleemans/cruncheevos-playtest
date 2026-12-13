@@ -115,7 +115,7 @@ async function sync() {
          `(RAIntegration caches it in RACache/Data after loading the game)`);
   }
   const notes = parseCodeNotes(readFileSync(notesFile, 'utf8'));
-  const entries = codeNotesToWatchlist(notes).map((entry, i) => ({ ...entry, label: notes[i].label }));
+  const entries = codeNotesToWatchlist(notes);
 
   const watchlistPath = join(gameDir, 'watchlist.lua');
   if (!flags.has('--check')) {
@@ -148,7 +148,7 @@ async function sync() {
 
   /* 3. refresh labels stored in existing scenarios */
   if (!flags.has('--check')) {
-    for (const { dir, updated } of refreshScenarioLabels(resolve(gameDir), notes)) {
+    for (const { dir, updated } of refreshScenarioLabels(resolve(gameDir), entries)) {
       if (updated) console.log(`${dir}: ${updated} labels refreshed`);
     }
   }

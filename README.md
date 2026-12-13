@@ -64,6 +64,16 @@ npx cruncheevos-playtest sync my-game
 After adding `<gameid>-Notes.json`, run `sync` to generate the `watchlist.lua`, so the BizHawk/Lua knows what addresses
 to record.
 
+The size tag on the first line of a note sets how many bytes are watched: `[8-bit]` to `[32-bit]` with optional
+`BE`/`BCD` (`[16-bit BE BCD]`), `[Float]`, `[MBF32]`, `[Double32]` (4 bytes), `[Lower4]`, `[Upper4]`, `[Bit0]` (1 byte),
+and byte counts for structs and arrays: `[16 bytes]`, `[64-bytes]`, `[0x40 bytes]`, `[6x4 bytes]` (6 elements of 4
+bytes). Notes without a tag are watched as 8-bit.
+
+Struct and array notes with field lines (`|0x00 = [8-bit] Y position`) get one watch per field and element, sized like
+the field: `[40x4 bytes] Sprites` with four 8-bit fields becomes 160 u8 watches labelled `Sprites [+0x04] Y position`.
+Other notes larger than 32 bits, like `[64-bytes] Board`, and bytes no field covers are watched byte by byte, labelled
+`Board [+0x00]` ... `Board [+0x3f]`. A byte that has its own code note keeps that note.
+
 ### 2. Record a Test Scenario with BizHawk
 
 To record a test scenario, edit `recorder-config.lua` to add a `name` (and change `console` if needed), then open

@@ -125,6 +125,141 @@ test('JSON code notes parse (RACache -Notes.json / API_GetCodeNotes)', () => {
   assert.equal(codeNotesToWatchlist(textNotes)[1].size, 'u32');
 });
 
+test('byte-count notes parse and expand into one u8 watch per byte', () => {
+  const notes = parseCodeNotes(JSON.stringify([
+    { Address: '0x00cce8', Note: '[64-bytes] Board\r\n0x01 = Black' },
+    { Address: '0x00cd27', Note: 'end of board' },                /* own note inside the array */
+    { Address: '0x00cc68', Note: '[0x06 bytes] Name' },
+    { Address: '0x00cc6a', Note: '[16-bit] Inside name' },        /* claims 2 bytes of the name */
+    { Address: '0x000100', Note: '[3 byte] Small' },
+    { Address: '0x000200', Note: '[24-bit] Score' },
+  ]));
+  assert.deepEqual(notes.map((n) => [n.address, n.bytes, n.label]), [
+    [0x0100, 3, 'Small'],
+    [0x0200, 3, 'Score'],
+    [0xcc68, 6, 'Name'],
+    [0xcc6a, 2, 'Inside name'],
+    [0xcce8, 64, 'Board'],
+    [0xcd27, 1, 'end of board'],
+  ]);
+
+  const watch = codeNotesToWatchlist(notes);
+  const at = (address) => watch.filter((e) => e.address === address);
+
+  /* up to 4 bytes stays a single scalar watch */
+  assert.deepEqual(at(0x0100), [{ address: 0x0100, size: 'u32', label: 'Small' }]);
+  assert.deepEqual(at(0x0200), [{ address: 0x0200, size: 'u32', label: 'Score' }]);
+
+  /* arrays: one u8 per byte, own notes win */
+  assert.deepEqual(watch.filter((e) => e.address >= 0xcc68 && e.address < 0xcc6e).map((e) => [e.address, e.size, e.label]), [
+    [0xcc68, 'u8', 'Name [+0x00]'],
+    [0xcc69, 'u8', 'Name [+0x01]'],
+    [0xcc6a, 'u16', 'Inside name'],
+    [0xcc6c, 'u8', 'Name [+0x04]'],
+    [0xcc6d, 'u8', 'Name [+0x05]'],
+  ]);
+  const board = watch.filter((e) => e.address >= 0xcce8 && e.address <= 0xcd27);
+  assert.equal(board.length, 64);
+  assert.ok(board.every((e) => e.size === 'u8'));
+  assert.equal(at(0xcce8)[0].label, 'Board [+0x00]');
+  assert.equal(at(0xcd26)[0].label, 'Board [+0x3e]');
+  assert.deepEqual(at(0xcd27), [{ address: 0xcd27, size: 'u8', label: 'end of board' }]);
+});
+
+test('size tags with BE/BCD, named sizes, arrays and tags later on the first line', () => {
+  const cases = [
+    ['[8-bit BCD] Floors left', 1, 'Floors left'],
+    ['[16-bit BE BCD] Moves', 2, 'Moves'],
+    ['[16-bit BCD] Score', 2, 'Score'],
+    ['[24-bit BCD] Score', 3, 'Score'],
+    ['[32-bit BE] Pointer', 4, 'Pointer'],
+    ['[Float] Speed', 4, 'Speed'],
+    ['[Float BE] Speed', 4, 'Speed'],
+    ['[MBF32] Speed', 4, 'Speed'],
+    ['[Double32 BE] Speed', 4, 'Speed'],
+    ['[Lower4] Lives', 1, 'Lives'],
+    ['[Upper4] Lives', 1, 'Lives'],
+    ['[Bit3] Flag', 1, 'Flag'],
+    ['[3 bytes] Timer\n|0x00 = [8-bit BCD] Minutes', 3, 'Timer'],
+    ['[4x2 bytes] Puzzle progress', 8, 'Puzzle progress'],
+    ['[6 x 4 bytes] Enemies', 24, 'Enemies'],
+    ['[0x10x2 bytes] Table', 32, 'Table'],
+    ['Lives [8-bit]', 1, 'Lives'],
+    ['US - Lives [16-bit BE]\n0x00 = None', 2, 'US - Lives'],
+    ['[8-bit][Bitflags] Old style', 1, '[Bitflags] Old style'],
+    ['Game mode\n|0x00 = [32-bit] Not on the first line', 1, 'Game mode'],
+  ];
+  for (const [note, bytes, label] of cases) {
+    const [parsed] = parseCodeNotes(JSON.stringify([{ Address: '0x00c000', Note: note }]));
+    assert.deepEqual([parsed.bytes, parsed.label], [bytes, label], note);
+  }
+
+  /* arrays expand per byte like other byte-count notes */
+  const watch = codeNotesToWatchlist(parseCodeNotes(JSON.stringify([{ Address: '0x00c10c', Note: '[4x2 bytes] Progress' }])));
+  assert.equal(watch.length, 8);
+  assert.equal(watch[7].label, 'Progress [+0x07]');
+});
+
+test('struct and array fields get one watch per field and element, sized like the field', () => {
+  const notes = parseCodeNotes(JSON.stringify([
+    { Address: '0x00c000', Note: '[40x4 bytes] Sprites\r\n|0x00 = [8-bit] Y\r\n|0x01=[8-bit] X\r\n|0x02 = Tile\r\n|0x03 = [8-bit] Attributes' },
+    { Address: '0x00c2d5', Note: '[3 bytes] Timer\r\n|0x00 = [8-bit BCD] Minutes\r\n.0x59 = Max\r\n|0x01 = [8-bit BCD] Seconds\r\n|0x02 = [8-bit] Frames' },
+    { Address: '0x00d000', Note: '[3x6 bytes] Enemies\r\n|0x00 = ID [8-bit]\r\n|0x02 = [16-bit BE] HP\r\n|0x09 = [8-bit] Outside the element' },
+    { Address: '0x00d00e', Note: '[8-bit] Third enemy HP, own note' },
+    { Address: '0x00e000', Note: '[16-bit] Not a struct\r\n|0x00 = [8-bit] Ignored' },
+  ]));
+  const watch = codeNotesToWatchlist(notes);
+  const range = (from, to) => watch.filter((e) => e.address >= from && e.address <= to).map((e) => [e.address, e.size, e.label]);
+
+  /* 40 sprites x 4 fields, field without a tag counts as 8-bit */
+  const sprites = range(0xc000, 0xc09f);
+  assert.equal(sprites.length, 160);
+  assert.deepEqual(sprites.slice(4, 8), [
+    [0xc004, 'u8', 'Sprites [+0x04] Y'],
+    [0xc005, 'u8', 'Sprites [+0x05] X'],
+    [0xc006, 'u8', 'Sprites [+0x06] Tile'],
+    [0xc007, 'u8', 'Sprites [+0x07] Attributes'],
+  ]);
+
+  /* a struct up to 4 bytes is split into its fields instead of one u32 */
+  assert.deepEqual(range(0xc2d5, 0xc2d7), [
+    [0xc2d5, 'u8', 'Timer [+0x00] Minutes'],
+    [0xc2d6, 'u8', 'Timer [+0x01] Seconds'],
+    [0xc2d7, 'u8', 'Timer [+0x02] Frames'],
+  ]);
+
+  /* 16-bit fields, uncovered bytes per byte, offsets outside the element ignored, own notes win */
+  assert.deepEqual(range(0xd000, 0xd011), [
+    [0xd000, 'u8', 'Enemies [+0x00] ID'],
+    [0xd001, 'u8', 'Enemies [+0x01]'],
+    [0xd002, 'u16', 'Enemies [+0x02] HP'],
+    [0xd004, 'u8', 'Enemies [+0x04]'],
+    [0xd005, 'u8', 'Enemies [+0x05]'],
+    [0xd006, 'u8', 'Enemies [+0x06] ID'],
+    [0xd007, 'u8', 'Enemies [+0x07]'],
+    [0xd008, 'u16', 'Enemies [+0x08] HP'],
+    [0xd00a, 'u8', 'Enemies [+0x0a]'],
+    [0xd00b, 'u8', 'Enemies [+0x0b]'],
+    [0xd00c, 'u8', 'Enemies [+0x0c] ID'],
+    [0xd00d, 'u8', 'Enemies [+0x0d]'],
+    [0xd00e, 'u8', 'Third enemy HP, own note'],
+    [0xd00f, 'u8', 'Enemies [+0x0f] HP'],
+    [0xd010, 'u8', 'Enemies [+0x10]'],
+    [0xd011, 'u8', 'Enemies [+0x11]'],
+  ]);
+
+  /* field lines only count in struct and array notes */
+  assert.deepEqual(range(0xe000, 0xe001), [[0xe000, 'u16', 'Not a struct']]);
+});
+
+test('local notes (User.txt) unescape newlines, quotes and backslashes', () => {
+  const text = '1.5.0.0\r\nGame\r\nN0:0x9906:""\r\nN0:0xc131:"[8-bit] Say \\"hi\\" \\\\ there\\r\\n0x00 = A"\r\n';
+  const notes = parseCodeNotes(text);
+  assert.equal(notes.length, 1);  /* the deleted (empty) note is skipped */
+  assert.equal(notes[0].label, 'Say "hi" \\ there');
+  assert.equal(notes[0].note, '[8-bit] Say "hi" \\ there\n0x00 = A');
+});
+
 test('conditionSpans aligns with parsed groups and survives 0xS operands', () => {
   const definition = '0xS0004=1_P:0xH3598=3.1.S~0xH0001!=d0xH0001SR:0xH770=12';
   const spans = conditionSpans(definition);
