@@ -7,7 +7,7 @@ return {
 
     -- this game
     game = "My Game",
-    console = "GBA",              -- "GBA" | "GB" | "GBC" | "FDS" | "SMS" | "GG" | "PSX" | "raw"
+    console = "GB",               -- "GB" | "GBA" | "GBC" | "FDS" | "SMS" | "GG" | "PSX" | "raw"
 
     -- optional (defaults shown)
     -- memory_domain = nil,       -- BizHawk domain, only for console = "raw"
